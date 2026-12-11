@@ -1,0 +1,129 @@
+# Dovetally for Windows: builds the Tauri shell (src-tauri/) for x64 and
+# arm64, packs it as an MSIX bundle for the Microsoft Store
+# (packaging/msix/), then installs and starts it on a clean runner.
+#
+# Runs by hand, on pushes to main, on a tag windows-vX.Y.Z (that version goes
+# in the package), and on PRs. This repo is public, so GitHub's Windows
+# runners are free. The app itself lives in a private repo; this window only
+# opens https://dovetally.com/app/.
+#
+# The package identity comes from repository variables, copied from
+# Partner Center → the app → Product identity:
+#   MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME
+# Until they're set, a test identity is used (fine for the smoke test, not
+# for the Store).
+name: Windows app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (1.2.3); empty = src-tauri/tauri.conf.json"
+        required: false
+  push:
+    branches: [main]
+    tags: ["windows-v*"]
+  # A change to the shell or its packaging is checked before merge.
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - "packaging/msix/**"
+      - ".github/workflows/windows.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Dovetally.CITest' }}
+  PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Dovetally CI Test' }}
+  PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Dovetally' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = "${{ github.event.inputs.version }}"
+          if (-not $v -and "${{ github.ref }}" -like "refs/tags/windows-v*") { $v = "${{ github.ref_name }}".Substring(9) }
+          if (-not $v) { $v = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3, not '$v'." }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          # Merged over tauri.conf.json by --config (a file: JSON quoting through npx.cmd is unreliable).
+          @{ version = $v } | ConvertTo-Json | Set-Content -Encoding utf8 src-tauri/tauri.version.json
+
+      # The app's own icon, resized for Windows and the Store tiles (never redrawn).
+      - name: Icons
+        run: npx tauri icon public/icon-512.png
+
+      - name: Shell tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Build x64
+        run: npx tauri build --no-bundle --target x86_64-pc-windows-msvc --config src-tauri/tauri.version.json
+      - name: Build arm64
+        run: npx tauri build --no-bundle --target aarch64-pc-windows-msvc --config src-tauri/tauri.version.json
+
+      - name: MSIX bundle
+        shell: pwsh
+        run: >
+          ./packaging/msix/build-msix.ps1 -Version ${{ steps.version.outputs.version }}
+          -IdentityName "$env:IDENTITY_NAME" -Publisher "$env:PUBLISHER"
+          -PublisherDisplayName "$env:PUBLISHER_DISPLAY_NAME" -OutDir dist-msix
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dovetally-windows-${{ steps.version.outputs.version }}
+          path: |
+            dist-msix/*.msixupload
+            dist-msix/*.msixbundle
+            dist-msix/msix/*.msix
+          if-no-files-found: error
+
+  smoke-test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: packaging
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dovetally-windows-${{ needs.build.outputs.version }}
+          path: dist-msix
+      - name: Install, start, follow a link
+        shell: pwsh
+        run: >
+          ./packaging/msix/smoke-test.ps1
+          -Package (Get-ChildItem dist-msix -Recurse -Filter "*_x64.msix" | Select-Object -First 1).FullName
+          -IdentityName "$env:IDENTITY_NAME" -Publisher "$env:PUBLISHER" -ShotDir smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: smoke-test-and-test-install
+          path: smoke/*
+          if-no-files-found: warn

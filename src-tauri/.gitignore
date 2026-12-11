@@ -1,0 +1,5 @@
+/target/
+/gen/
+# Made by `tauri icon` from public/icon-512.png in CI (packaging/msix/build-msix.ps1)
+/icons/
+/tauri.version.json

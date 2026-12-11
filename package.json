@@ -1,0 +1,6 @@
+{
+  "name": "dovetally-windows",
+  "private": true,
+  "description": "Windows shell for Dovetally (opens https://dovetally.com/app/)",
+  "devDependencies": { "@tauri-apps/cli": "^2.12.4" }
+}

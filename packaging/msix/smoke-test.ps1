@@ -1,0 +1,71 @@
+<#
+  Installs the x64 package on a clean Windows runner and checks that
+  Dovetally starts, shows the app, and keeps to one window when a
+  dovetally:// link arrives. Screenshots go to -ShotDir for a person to look at.
+
+  The Store signs real packages; here a throw-away certificate whose subject
+  is the package's Publisher signs a copy so Windows will install it.
+#>
+param(
+  [Parameter(Mandatory)] [string] $Package,       # Dovetally_<version>_x64.msix
+  [Parameter(Mandatory)] [string] $IdentityName,
+  [Parameter(Mandatory)] [string] $Publisher,
+  [string] $ShotDir = "smoke"
+)
+$ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force -Path $ShotDir | Out-Null
+
+function Save-Screen([string] $name) {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+  $bitmap.Save((Join-Path $ShotDir "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+  $graphics.Dispose(); $bitmap.Dispose()
+}
+
+function Running { @(Get-Process dovetally -ErrorAction SilentlyContinue) }
+
+# 1. Sign a copy with a test certificate and trust it on this machine.
+$cert = New-SelfSignedCertificate -Type Custom -Subject $Publisher -KeyUsage DigitalSignature `
+  -FriendlyName "Dovetally CI test" -CertStoreLocation "Cert:\CurrentUser\My" `
+  -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+$password = ConvertTo-SecureString -String ([guid]::NewGuid().ToString()) -Force -AsPlainText
+$pfx = Join-Path $env:RUNNER_TEMP "dovetally-test.pfx"
+Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
+Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\dovetally-test.cer" | Out-Null
+Import-Certificate -FilePath "$env:RUNNER_TEMP\dovetally-test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+
+$signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
+$signed = Join-Path $env:RUNNER_TEMP "Dovetally-signed.msix"
+Copy-Item $Package $signed
+$plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($password))
+& $signtool sign /fd SHA256 /f $pfx /p $plain $signed
+if ($LASTEXITCODE -ne 0) { throw "signtool failed." }
+# Kept for a person to try on any Windows PC: trust the .cer (Local Machine →
+# Trusted People), then open the .msix.
+Copy-Item $signed (Join-Path $ShotDir "Dovetally-test-x64.msix")
+Copy-Item "$env:RUNNER_TEMP\dovetally-test.cer" (Join-Path $ShotDir "Dovetally-test.cer")
+
+# 2. Install it the way the Store would.
+Add-AppxPackage -Path $signed
+$installed = Get-AppxPackage -Name $IdentityName
+if (-not $installed) { throw "The package didn't install." }
+Write-Host "Installed $($installed.PackageFullName)"
+
+# 3. Start it from the Start menu entry and give the page time to load.
+Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!Dovetally"
+Start-Sleep -Seconds 40
+if ((Running).Count -lt 1) { throw "Dovetally isn't running 40 s after start: it crashed or never opened." }
+Save-Screen "1-started"
+
+# 4. A dovetally:// link (what Google sign-in comes back with) goes to the open
+#    window: no second app stays running.
+Start-Process "dovetally://auth/callback?code=ci-smoke-test"
+Start-Sleep -Seconds 15
+$count = (Running).Count
+Save-Screen "2-after-link"
+if ($count -ne 1) { throw "Expected one Dovetally after a dovetally:// link, found $count." }
+
+Write-Host "Smoke test passed: installed, started, one window after a link. Screenshots in $ShotDir."
