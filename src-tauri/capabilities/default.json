@@ -1,17 +1,29 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the Dovetally web app may ask of the Windows shell: dovetally:// links and opening links in the default browser. Nothing else.",
-  "windows": ["main"],
+  "description": "What the Dovetally web app may ask of the Windows shell: dovetally:// links, opening links in the default browser, and showing Windows notifications. Nothing else.",
+  "windows": [
+    "main"
+  ],
   "remote": {
-    "urls": ["https://dovetally.com/*"]
+    "urls": [
+      "https://dovetally.com/*"
+    ]
   },
   "permissions": [
     "core:default",
     "deep-link:default",
+    "notification:default",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://*" }, { "url": "mailto:*" }]
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "mailto:*"
+        }
+      ]
     }
   ]
 }
