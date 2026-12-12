@@ -27,6 +27,10 @@ fn shown_in_window(url: &Url) -> bool {
     host == "dovetally.com" || under("freemius.com") || under("nowpayments.io")
 }
 
+/// Makes the window feel like a Windows app: no browser right-click menu or
+/// browser shortcuts (see the file; tested by native_feel.test.mjs).
+const NATIVE_FEEL: &str = include_str!("native_feel.js");
+
 pub fn run() {
     tauri::Builder::default()
         // First: a second launch (a dovetally:// link, or the Start menu
@@ -61,6 +65,9 @@ pub fn run() {
                 .title("Dovetally")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(360.0, 560.0)
+                .initialization_script(NATIVE_FEEL)
+                // No Ctrl+wheel or Ctrl+plus/minus page zoom (WebView2 IsZoomControlEnabled).
+                .zoom_hotkeys_enabled(false)
                 .on_navigation(move |url| {
                     if shown_in_window(url) {
                         return true;
