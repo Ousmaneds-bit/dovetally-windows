@@ -39,8 +39,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
-        // Windows notifications for the web app (with the Dovetally chime
-        // from sounds/, see packaging/msix/build-msix.ps1).
+        // Windows notifications for the web app. They show without a sound
+        // of their own: the app plays the Dovetally chime (src/lib/sound.ts).
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {

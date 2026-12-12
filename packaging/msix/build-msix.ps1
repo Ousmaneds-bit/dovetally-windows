@@ -47,9 +47,6 @@ foreach ($arch in "x64", "arm64") {
   New-Item -ItemType Directory -Force -Path "$stage\Assets" | Out-Null
   Copy-Item $exe $stage
   foreach ($a in $assets) { Copy-Item (Join-Path $root "src-tauri\icons\$a.png") "$stage\Assets\" }
-  # The notification chimes, next to the exe (the app's resource folder).
-  New-Item -ItemType Directory -Force -Path "$stage\sounds" | Out-Null
-  Copy-Item (Join-Path $root "src-tauri\sounds\*.wav") "$stage\sounds\"
 
   $manifest.
     Replace("@IDENTITY_NAME@", (& $escape $IdentityName)).
