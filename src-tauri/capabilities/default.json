@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the Dovetally web app may ask of the Windows shell: dovetally:// links, opening links in the default browser, and showing Windows notifications. Nothing else.",
+  "description": "What the Dovetally web app may ask of the Windows shell: dovetally:// links, opening links in the default browser, showing Windows notifications, and a light or dark title bar. Nothing else.",
   "windows": [
     "main"
   ],
@@ -12,6 +12,7 @@
   },
   "permissions": [
     "core:default",
+    "core:window:allow-set-theme",
     "deep-link:default",
     "notification:default",
     {
