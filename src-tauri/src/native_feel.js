@@ -7,6 +7,9 @@
 //   history, downloads, developer tools, back/forward with Alt+arrows.
 //   Zoom keys are off in WebView2 itself (zoom_hotkeys_enabled).
 //
+// - The window's title bar turns light or dark with the app, whatever Windows
+//   itself is set to (the app marks <html> with the class "dark").
+//
 // Only the browser's own action is cancelled (preventDefault). The page still
 // receives every key, so the app's shortcuts (Ctrl+K search...) keep working.
 (function () {
@@ -57,4 +60,23 @@
     },
     true
   );
+
+  // The title bar follows the app's own light/dark switch.
+  function followTheme() {
+    var root = document.documentElement;
+    var shown;
+    function apply() {
+      var theme = root.classList.contains("dark") ? "dark" : "light";
+      if (theme === shown) return;
+      shown = theme;
+      window.__TAURI_INTERNALS__.invoke("plugin:window|set_theme", { label: "main", value: theme }).catch(function () {});
+    }
+    apply();
+    new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ["class"] });
+  }
+  // Only the app: a payment page has no such class, and may not ask the window anything.
+  if (location.hostname === "dovetally.com" && window.__TAURI_INTERNALS__) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", followTheme);
+    else followTheme();
+  }
 })();

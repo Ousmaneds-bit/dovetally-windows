@@ -1,7 +1,8 @@
 <#
   Installs the x64 package on a clean Windows runner and checks that
   Dovetally starts, shows the app, and keeps to one window when a
-  dovetally:// link arrives. Screenshots go to -ShotDir for a person to look at.
+  dovetally:// link arrives, and that its title bar turns dark with the app.
+  Screenshots go to -ShotDir for a person to look at.
 
   The Store signs real packages; here a throw-away certificate whose subject
   is the package's Publisher signs a copy so Windows will install it.
@@ -67,5 +68,19 @@ Start-Sleep -Seconds 15
 $count = (Running).Count
 Save-Screen "2-after-link"
 if ($count -ne 1) { throw "Expected one Dovetally after a dovetally:// link, found $count." }
+
+# 5. The app turned dark, on a Windows set to light: the title bar follows it.
+Running | Stop-Process -Force
+Start-Sleep -Seconds 3
+$policy = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+New-Item -Path $policy -Force | Out-Null
+Set-ItemProperty -Path $policy -Name "*" -Value "--remote-debugging-port=9222"
+Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!Dovetally"
+node "$PSScriptRoot\go-dark.mjs"
+$dark = $LASTEXITCODE
+Start-Sleep -Seconds 2
+Save-Screen "3-dark"
+Remove-Item -Path $policy -Recurse -Force
+if ($dark -ne 0) { throw "The title bar did not turn dark with the app." }
 
 Write-Host "Smoke test passed: installed, started, one window after a link. Screenshots in $ShotDir."
