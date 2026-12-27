@@ -70,6 +70,7 @@ Save-Screen "2-after-link"
 if ($count -ne 1) { throw "Expected one Dovetally after a dovetally:// link, found $count." }
 
 # 5. The app turned dark, on a Windows set to light: the title bar follows it.
+#    Then a notification: one Dovetally logo (Windows adds it) and an avatar.
 Running | Stop-Process -Force
 Start-Sleep -Seconds 3
 $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
@@ -81,6 +82,6 @@ $dark = $LASTEXITCODE
 Start-Sleep -Seconds 2
 Save-Screen "3-dark"
 Remove-Item -Path $policy -Recurse -Force
-if ($dark -ne 0) { throw "The title bar did not turn dark with the app." }
+if ($dark -ne 0) { throw "The title bar did not turn dark with the app, or the notification was refused (see above)." }
 
 Write-Host "Smoke test passed: installed, started, one window after a link. Screenshots in $ShotDir."

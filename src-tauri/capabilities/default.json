@@ -15,6 +15,7 @@
     "core:window:allow-set-theme",
     "deep-link:default",
     "notification:default",
+    "allow-show-toast",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

@@ -31,6 +31,8 @@ fn shown_in_window(url: &Url) -> bool {
 /// browser shortcuts (see the file; tested by native_feel.test.mjs).
 const NATIVE_FEEL: &str = include_str!("native_feel.js");
 
+mod toast;
+
 pub fn run() {
     tauri::Builder::default()
         // First: a second launch (a dovetally:// link, or the Start menu
@@ -46,6 +48,7 @@ pub fn run() {
         // Windows notifications for the web app. They show without a sound
         // of their own: the app plays the Dovetally chime (src/lib/sound.ts).
         .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![toast::show_toast])
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             if tauri::webview_version().is_err() {
