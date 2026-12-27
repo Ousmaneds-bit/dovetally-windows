@@ -87,6 +87,20 @@ Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] 
 foreach ($k in @(0x5B, 0), @(0x4E, 0), @(0x4E, 2), @(0x5B, 2)) { [Win.Keys]::keybd_event($k[0], 0, $k[1], [UIntPtr]::Zero) }
 Start-Sleep -Seconds 4
 Save-Screen "4-notification"
+
+# 6. Receipts saved from the app arrive in Downloads, and the last one shows
+#    in a window in front of the app.
+[Win.Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [Win.Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero) # Esc: closes the panel
+node "$PSScriptRoot\save-receipt.mjs"
+$saved = $LASTEXITCODE
+Start-Sleep -Seconds 12
+Save-Screen "5-receipt"
+Add-Type -Namespace Win -Name Front -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr window, System.Text.StringBuilder text, int size);'
+$title = [System.Text.StringBuilder]::new(300)
+[Win.Front]::GetWindowText([Win.Front]::GetForegroundWindow(), $title, 300) | Out-Null
+Write-Host "In front: $title"
+if ($saved -ne 0) { throw "A receipt saved from the app did not arrive in Downloads." }
+if ("$title" -notmatch "receipt-ci") { throw "The saved receipt is not in front (in front: $title)." }
 Remove-Item -Path $policy -Recurse -Force
 if ($dark -ne 0) { throw "The title bar did not turn dark with the app, or the notification was refused (see above)." }
 
