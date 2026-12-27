@@ -30,13 +30,60 @@ fn free_name(folder: &Path, name: &Path) -> PathBuf {
         .expect("an endless list has a free name")
 }
 
-/// Lets the app that shows the file come in front of this window. Without it,
-/// a PDF app that was already running only blinks in the taskbar.
-fn let_others_in_front() {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
-        AllowSetForegroundWindow(ASFW_ANY);
+/// Brings the window showing `file` in front of this one. Windows lets an app
+/// that was already running only blink in the taskbar, so the receipt would
+/// open unseen. PDF apps and Excel put the file's name in the window title.
+#[cfg(windows)]
+fn show_in_front(file: &Path) {
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+        SW_RESTORE,
+    };
+
+    struct Search {
+        name: String,
+        found: HWND,
+    }
+
+    fn ours(window: HWND) -> bool {
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(window, &mut process) };
+        process == std::process::id()
+    }
+
+    unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
+        let search = &mut *(search as *mut Search);
+        let mut title = [0u16; 400];
+        let length = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32);
+        let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
+        if IsWindowVisible(window) == 0 || ours(window) || !title.contains(&search.name) {
+            return 1; // keep looking
+        }
+        search.found = window;
+        0
+    }
+
+    let Some(name) = file.file_stem().and_then(|s| s.to_str()) else { return };
+    let mut search = Search { name: name.to_owned(), found: std::ptr::null_mut() };
+    // Ten seconds for the other app to start. Stops as soon as Dovetally is
+    // not the window in front: the file is showing, or the person moved on.
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        unsafe {
+            if !ours(GetForegroundWindow()) {
+                return;
+            }
+            EnumWindows(Some(look), &mut search as *mut Search as LPARAM);
+            if !search.found.is_null() {
+                if IsIconic(search.found) != 0 {
+                    ShowWindow(search.found, SW_RESTORE);
+                }
+                SetForegroundWindow(search.found);
+                return;
+            }
+        }
     }
 }
 
@@ -55,10 +102,12 @@ pub fn on_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
             let app = app.clone();
             // Not on the window's thread: starting another app can take a second.
             std::thread::spawn(move || {
-                let_others_in_front();
                 if !opens(&path) || app.opener().open_path(path.to_string_lossy(), None::<&str>).is_err() {
                     let _ = app.opener().reveal_item_in_dir(&path);
+                    return;
                 }
+                #[cfg(windows)]
+                show_in_front(&path);
             });
         }
         _ => {}
