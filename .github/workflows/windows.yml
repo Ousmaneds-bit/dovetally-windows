@@ -75,9 +75,13 @@ jobs:
           # Merged over tauri.conf.json by --config (a file: JSON quoting through npx.cmd is unreliable).
           @{ version = $v } | ConvertTo-Json | Set-Content -Encoding utf8 src-tauri/tauri.version.json
 
-      # The app's own icon, resized for Windows and the Store tiles (never redrawn).
+      # The app's own icon, resized for Windows (never redrawn). The .ico holds
+      # more sizes than Tauri's, so the title bar is sharp at every screen scale.
       - name: Icons
-        run: npx tauri icon public/icon-512.png
+        shell: pwsh
+        run: |
+          npx tauri icon public/icon-512.png
+          Copy-Item packaging/icons/icon.ico src-tauri/icons/icon.ico
 
       - name: Shell tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
