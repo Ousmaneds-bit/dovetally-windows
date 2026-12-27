@@ -31,6 +31,8 @@ fn shown_in_window(url: &Url) -> bool {
 /// browser shortcuts (see the file; tested by native_feel.test.mjs).
 const NATIVE_FEEL: &str = include_str!("native_feel.js");
 
+mod toast;
+
 pub fn run() {
     tauri::Builder::default()
         // First: a second launch (a dovetally:// link, or the Start menu
@@ -46,6 +48,7 @@ pub fn run() {
         // Windows notifications for the web app. They show without a sound
         // of their own: the app plays the Dovetally chime (src/lib/sound.ts).
         .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![toast::show_toast])
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             if tauri::webview_version().is_err() {
@@ -61,7 +64,7 @@ pub fn run() {
                 let _ = app.deep_link().register_all();
             }
             let handle = app.handle().clone();
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(APP_URL.parse()?))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(APP_URL.parse()?))
                 .title("Dovetally")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(360.0, 560.0)
@@ -78,10 +81,52 @@ pub fn run() {
                     false
                 })
                 .build()?;
+            #[cfg(windows)]
+            {
+                sharp_icon(&window);
+                // Moved to a screen with another scale: other sizes fit there.
+                let same = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::ScaleFactorChanged { .. } = event {
+                        sharp_icon(&same);
+                    }
+                });
+            }
+            #[cfg(not(windows))]
+            let _ = window;
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running Dovetally");
+}
+
+/// Gives the window the icon drawn for its screen's scale. Tauri sets one
+/// 32 px picture, which Windows shrinks for the title bar: blurry. The .ico
+/// in the program holds every size (packaging/icons/make.py).
+#[cfg(windows)]
+fn sharp_icon(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, WM_SETICON,
+    };
+    /// The number tauri-build gives the program's icon.
+    const APP_ICON: usize = 32512;
+
+    let Ok(hwnd) = window.hwnd() else { return };
+    let hwnd = hwnd.0 as _;
+    unsafe {
+        let dpi = GetDpiForWindow(hwnd);
+        for (kind, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+            let size = GetSystemMetricsForDpi(metric, dpi);
+            let icon = LoadImageW(GetModuleHandleW(std::ptr::null()), APP_ICON as _, IMAGE_ICON, size, size, LR_DEFAULTCOLOR);
+            // Not found: the window keeps the icon it has. The replaced icon is
+            // not freed (Tauri owns the first): a few kB per change of screen.
+            if !icon.is_null() {
+                SendMessageW(hwnd, WM_SETICON, kind as _, icon as _);
+            }
+        }
+    }
 }
 
 /// WebView2 comes with Windows 11 and reaches Windows 10 through Windows

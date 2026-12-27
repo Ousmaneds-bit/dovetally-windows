@@ -70,6 +70,7 @@ Save-Screen "2-after-link"
 if ($count -ne 1) { throw "Expected one Dovetally after a dovetally:// link, found $count." }
 
 # 5. The app turned dark, on a Windows set to light: the title bar follows it.
+#    Then a notification: one Dovetally logo (Windows adds it) and an avatar.
 Running | Stop-Process -Force
 Start-Sleep -Seconds 3
 $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
@@ -80,7 +81,13 @@ node "$PSScriptRoot\go-dark.mjs"
 $dark = $LASTEXITCODE
 Start-Sleep -Seconds 2
 Save-Screen "3-dark"
+# The test machine is on "Do not disturb", so the notification waits in the
+# notification panel: open it (Windows + N) and take its picture.
+Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
+foreach ($k in @(0x5B, 0), @(0x4E, 0), @(0x4E, 2), @(0x5B, 2)) { [Win.Keys]::keybd_event($k[0], 0, $k[1], [UIntPtr]::Zero) }
+Start-Sleep -Seconds 4
+Save-Screen "4-notification"
 Remove-Item -Path $policy -Recurse -Force
-if ($dark -ne 0) { throw "The title bar did not turn dark with the app." }
+if ($dark -ne 0) { throw "The title bar did not turn dark with the app, or the notification was refused (see above)." }
 
 Write-Host "Smoke test passed: installed, started, one window after a link. Screenshots in $ShotDir."

@@ -27,6 +27,7 @@ $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\make
   Sort-Object FullName | Select-Object -Last 1
 if (-not $sdk) { throw "MakeAppx.exe not found: install the Windows 10/11 SDK." }
 $makeappx = $sdk.FullName
+$makepri = Join-Path $sdk.DirectoryName "makepri.exe"
 
 $out = New-Item -ItemType Directory -Force -Path $OutDir
 $packages = New-Item -ItemType Directory -Force -Path (Join-Path $out "msix")
@@ -34,7 +35,16 @@ Get-ChildItem $packages -Filter *.msix | Remove-Item
 
 $manifest = Get-Content -Raw "$PSScriptRoot\AppxManifest.xml.in"
 $escape = { param($s) [System.Security.SecurityElement]::Escape($s) }
-$assets = "Square44x44Logo", "Square71x71Logo", "Square150x150Logo", "StoreLogo"
+
+# How MakePri indexes the icon sizes. Without its "packaging" part, which would
+# move the sizes into separate files that this bundle doesn't carry.
+$priConfig = Join-Path $out "priconfig.xml"
+& $makepri createconfig /cf $priConfig /dq en-US /o
+if ($LASTEXITCODE -ne 0) { throw "MakePri createconfig failed." }
+$xml = [xml](Get-Content -Raw $priConfig)
+$split = $xml.resources.SelectSingleNode("packaging")
+if ($split) { $xml.resources.RemoveChild($split) | Out-Null; $xml.Save((Resolve-Path $priConfig)) }
+
 $targets = @{ x64 = "x86_64-pc-windows-msvc"; arm64 = "aarch64-pc-windows-msvc" }
 
 $built = 0
@@ -45,8 +55,7 @@ foreach ($arch in "x64", "arm64") {
   $stage = Join-Path $out "stage-$arch"
   Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force -Path "$stage\Assets" | Out-Null
-  Copy-Item $exe $stage
-  foreach ($a in $assets) { Copy-Item (Join-Path $root "src-tauri\icons\$a.png") "$stage\Assets\" }
+  Copy-Item (Join-Path $root "packaging\icons\msix\*.png") "$stage\Assets\"
 
   $manifest.
     Replace("@IDENTITY_NAME@", (& $escape $IdentityName)).
@@ -54,6 +63,18 @@ foreach ($arch in "x64", "arm64") {
     Replace("@PUBLISHER_DISPLAY_NAME@", (& $escape $PublisherDisplayName)).
     Replace("@VERSION@", $packageVersion).
     Replace("@ARCH@", $arch) | Set-Content -Encoding UTF8 "$stage\AppxManifest.xml"
+
+  # resources.pri tells Windows which icon file is for which size. Without it
+  # the sizes are ignored and one picture is stretched: a blurry icon.
+  & $makepri new /pr $stage /cf $priConfig /mn "$stage\AppxManifest.xml" /of "$stage\resources.pri" /o
+  if ($LASTEXITCODE -ne 0) { throw "MakePri failed for $arch." }
+  $dump = Join-Path $out "pri-$arch.xml"
+  & $makepri dump /if "$stage\resources.pri" /of $dump /o
+  $index = Get-Content -Raw $dump
+  foreach ($file in "targetsize-16_altform-unplated", "targetsize-32_altform-lightunplated", "targetsize-256", "scale-200") {
+    if ($index -notmatch [regex]::Escape("Square44x44Logo.$file.png")) { throw "resources.pri doesn't list the $file icon." }
+  }
+  Copy-Item $exe $stage
 
   & $makeappx pack /o /d $stage /p (Join-Path $packages "Dovetally_${packageVersion}_$arch.msix")
   if ($LASTEXITCODE -ne 0) { throw "MakeAppx pack failed for $arch." }
