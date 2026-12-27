@@ -98,10 +98,15 @@ node "$PSScriptRoot\save-receipt.mjs"
 $saved = $LASTEXITCODE
 Start-Sleep -Seconds 12
 Save-Screen "5-receipt"
+Add-Type -Namespace Win -Name Front -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr window, System.Text.StringBuilder text, int size);'
+$title = [System.Text.StringBuilder]::new(300)
+[Win.Front]::GetWindowText([Win.Front]::GetForegroundWindow(), $title, 300) | Out-Null
+Write-Host "In front: $title"
 $windows = Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
 $windows | ForEach-Object { Write-Host "Open window: $_" }
 if ($saved -ne 0) { throw "A receipt saved from the app did not arrive in Downloads." }
 if (-not ($windows -match "receipt-ci")) { throw "The saved receipt did not open." }
+if ("$title" -notmatch "receipt-ci") { throw "The saved receipt opened behind Dovetally." }
 Remove-Item -Path $policy -Recurse -Force
 if ($dark -ne 0) { throw "The title bar did not turn dark with the app, or the notification was refused (see above)." }
 

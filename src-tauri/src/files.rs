@@ -30,6 +30,16 @@ fn free_name(folder: &Path, name: &Path) -> PathBuf {
         .expect("an endless list has a free name")
 }
 
+/// Lets the app that shows the file come in front of this window. Without it,
+/// a PDF app that was already running only blinks in the taskbar.
+fn let_others_in_front() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
 /// Handles a download; true lets it go on.
 pub fn on_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
     match event {
@@ -45,6 +55,7 @@ pub fn on_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
             let app = app.clone();
             // Not on the window's thread: starting another app can take a second.
             std::thread::spawn(move || {
+                let_others_in_front();
                 if !opens(&path) || app.opener().open_path(path.to_string_lossy(), None::<&str>).is_err() {
                     let _ = app.opener().reveal_item_in_dir(&path);
                 }
