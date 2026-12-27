@@ -88,13 +88,20 @@ foreach ($k in @(0x5B, 0), @(0x4E, 0), @(0x4E, 2), @(0x5B, 2)) { [Win.Keys]::key
 Start-Sleep -Seconds 4
 Save-Screen "4-notification"
 
-# 6. A receipt saved from the app arrives in Downloads and opens.
+# 6. Receipts saved from the app arrive in Downloads and open. On a new machine
+#    Edge, the PDF app here, would cover them with its welcome screens.
+[Win.Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [Win.Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero) # Esc: closes the panel
+$edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+if (-not (Test-Path $edge)) { New-Item -Path $edge -Force | Out-Null }
+Set-ItemProperty -Path $edge -Name HideFirstRunExperience -Value 1 -Type DWord
 node "$PSScriptRoot\save-receipt.mjs"
 $saved = $LASTEXITCODE
 Start-Sleep -Seconds 12
 Save-Screen "5-receipt"
-Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "Open window: $($_.ProcessName): $($_.MainWindowTitle)" }
+$windows = Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
+$windows | ForEach-Object { Write-Host "Open window: $_" }
 if ($saved -ne 0) { throw "A receipt saved from the app did not arrive in Downloads." }
+if (-not ($windows -match "receipt-ci")) { throw "The saved receipt did not open." }
 Remove-Item -Path $policy -Recurse -Force
 if ($dark -ne 0) { throw "The title bar did not turn dark with the app, or the notification was refused (see above)." }
 

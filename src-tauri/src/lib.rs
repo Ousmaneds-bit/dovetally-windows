@@ -6,6 +6,7 @@
 //! Chrome's), a Start menu entry, one window, and dovetally:// links, which
 //! bring Google sign-in back from the default browser (src/lib/desktop.ts).
 
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
@@ -74,6 +75,12 @@ pub fn run() {
                 .zoom_hotkeys_enabled(false)
                 // Receipts, invoices, reports, backups: saved, then opened.
                 .on_download(|webview, event| files::on_download(webview.app_handle(), event))
+                // Several receipts in a row: the web view would hold the second
+                // back and ask first. Every other permission stays as it was.
+                .on_permission_request(|_, kind| match kind {
+                    PermissionKind::AutomaticDownloads => PermissionResponse::Allow,
+                    _ => PermissionResponse::Default,
+                })
                 .on_navigation(move |url| {
                     if shown_in_window(url) {
                         return true;
