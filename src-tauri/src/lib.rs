@@ -31,6 +31,7 @@ fn shown_in_window(url: &Url) -> bool {
 /// browser shortcuts (see the file; tested by native_feel.test.mjs).
 const NATIVE_FEEL: &str = include_str!("native_feel.js");
 
+mod files;
 mod toast;
 
 pub fn run() {
@@ -71,6 +72,8 @@ pub fn run() {
                 .initialization_script(NATIVE_FEEL)
                 // No Ctrl+wheel or Ctrl+plus/minus page zoom (WebView2 IsZoomControlEnabled).
                 .zoom_hotkeys_enabled(false)
+                // Receipts, invoices, reports, backups: saved, then opened.
+                .on_download(|webview, event| files::on_download(webview.app_handle(), event))
                 .on_navigation(move |url| {
                     if shown_in_window(url) {
                         return true;

@@ -87,6 +87,14 @@ Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] 
 foreach ($k in @(0x5B, 0), @(0x4E, 0), @(0x4E, 2), @(0x5B, 2)) { [Win.Keys]::keybd_event($k[0], 0, $k[1], [UIntPtr]::Zero) }
 Start-Sleep -Seconds 4
 Save-Screen "4-notification"
+
+# 6. A receipt saved from the app arrives in Downloads and opens.
+node "$PSScriptRoot\save-receipt.mjs"
+$saved = $LASTEXITCODE
+Start-Sleep -Seconds 12
+Save-Screen "5-receipt"
+Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "Open window: $($_.ProcessName): $($_.MainWindowTitle)" }
+if ($saved -ne 0) { throw "A receipt saved from the app did not arrive in Downloads." }
 Remove-Item -Path $policy -Recurse -Force
 if ($dark -ne 0) { throw "The title bar did not turn dark with the app, or the notification was refused (see above)." }
 
